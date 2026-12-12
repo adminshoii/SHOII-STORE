@@ -1,5 +1,6 @@
 // SHOII STORE — Customer Marketplace Application
 import { fetchStoreData, getConfig } from "./supabase-client.js";
+import { DEFAULT_DEVICE_CATALOG } from "./data-defaults.js";
 import {
   formatSensitivityForClipboard,
   generateSensitivityPreset
@@ -434,16 +435,37 @@ function initSensitivityGenerator(catalog, adminPresets) {
 
   if (!osEl || !brandEl || !modelEl) return;
 
+  // Always keep a usable device catalog, even if Supabase returns an empty or
+  // partially configured brand/model table.
+  const safeCatalog = catalog && typeof catalog === "object" ? catalog : DEFAULT_DEVICE_CATALOG;
+
   const populateBrands = () => {
-    const brands = Object.keys(catalog[osEl.value] || {});
+    const previousBrand = brandEl.value;
+    const osCatalog = safeCatalog[osEl.value];
+    const fallbackCatalog = DEFAULT_DEVICE_CATALOG[osEl.value] || {};
+    const source = osCatalog && Object.keys(osCatalog).length ? osCatalog : fallbackCatalog;
+    const brands = Object.keys(source);
+
     brandEl.innerHTML = brands.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join("");
-    populateModels();
+    brandEl.disabled = brands.length === 0;
+    if (brands.includes(previousBrand)) brandEl.value = previousBrand;
+    populateModels(source);
   };
 
-  const populateModels = () => {
-    const models = (catalog[osEl.value] && catalog[osEl.value][brandEl.value]) || ["Other Model"];
+  const populateModels = (sourceCatalog) => {
+    const osCatalog = sourceCatalog || safeCatalog[osEl.value] || {};
+    const fallbackCatalog = DEFAULT_DEVICE_CATALOG[osEl.value] || {};
+    const previousModel = modelEl.value;
+    const selectedBrand = brandEl.value;
+    const configuredModels = osCatalog[selectedBrand];
+    const fallbackModels = fallbackCatalog[selectedBrand];
+    const models = Array.isArray(configuredModels) && configuredModels.length
+      ? configuredModels
+      : (Array.isArray(fallbackModels) && fallbackModels.length ? fallbackModels : ["Other Model"]);
+
     modelEl.innerHTML = models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
-    modelEl.disabled = false;
+    modelEl.disabled = models.length === 0 || brandEl.disabled;
+    if (models.includes(previousModel)) modelEl.value = previousModel;
     toggleCustomModel();
   };
 
@@ -502,7 +524,7 @@ function initSensitivityGenerator(catalog, adminPresets) {
   };
 
   osEl.addEventListener("change", populateBrands);
-  brandEl.addEventListener("change", populateModels);
+  brandEl.addEventListener("change", () => populateModels());
   modelEl.addEventListener("change", toggleCustomModel);
   generateBtn?.addEventListener("click", () => runGeneration(false));
   againBtn?.addEventListener("click", () => runGeneration(true));
